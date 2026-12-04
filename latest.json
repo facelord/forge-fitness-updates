@@ -1,7 +1,7 @@
 {
-  "versionCode": 10718,
-  "versionName": "14.13.718",
-  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.718/FORGE-Fitness-14.13.718.apk",
-  "sha256": "a6c9a4fbe46dd2eb6e89997771ace8e70e8f134514a47f076f731199ac0b0552",
-  "notes": "FORGE 14.13.718 – Änderungen in diesem Update\n• Neu: Supersatz, Übungsnotizen mit nachvollziehbarem Coach und einheitliches Bild-Pop-up"
+  "versionCode": 10720,
+  "versionName": "14.13.720",
+  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.720/FORGE-Fitness-14.13.720.apk",
+  "sha256": "c012a6a4051a5d05b5dcd33b99e32240804ec68b81e393409f67eb72aa97eef6",
+  "notes": "FORGE 14.13.720 – Änderungen in diesem Update\n• Behoben: Supersatz, Tauschen und Technik als einheitliche Leiste unter den Satzkacheln"
 }
