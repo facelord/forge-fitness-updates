@@ -1,7 +1,7 @@
 {
-  "versionCode": 10720,
-  "versionName": "14.13.720",
-  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.720/FORGE-Fitness-14.13.720.apk",
-  "sha256": "c012a6a4051a5d05b5dcd33b99e32240804ec68b81e393409f67eb72aa97eef6",
-  "notes": "FORGE 14.13.720 – Änderungen in diesem Update\n• Behoben: Supersatz, Tauschen und Technik als einheitliche Leiste unter den Satzkacheln"
+  "versionCode": 10722,
+  "versionName": "14.13.722",
+  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.722/FORGE-Fitness-14.13.722.apk",
+  "sha256": "0b8c6e7f504731c4e4b8a969e76d144ba2e1961f4500eb04f23e7d6703c2e8ef",
+  "notes": "FORGE 14.13.722 – Änderungen in diesem Update\n• Neu: „Plan bearbeiten“ öffnet den vollständigen Assistenten mit allen bisherigen Werten\n• Behoben: Trainingsschutz bei Abbruch, Pausen ±15 pro Übung und Zirkel-Countdown mit Ton"
 }
