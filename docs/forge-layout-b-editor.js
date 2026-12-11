@@ -154,7 +154,91 @@ function ownExercisesOk(x,catalog,existing){
  const zk=n=>/^Zirkel:/.test(String(n||''))&&!!(typeof window!=='undefined'&&window.ForgeCircuits&&window.ForgeCircuits.byName&&window.ForgeCircuits.byName(String(n).replace(/^Zirkel:\s*/,'').trim()));
  return names.some(n=>!cat.has(n)&&!zk(n))&&names.every(n=>cat.has(n)||old.has(n)||zk(n));
 }
-window.ForgeLayoutBEditor=Object.freeze({swipeDirection,ownExercisesOk,draftUnits,draftSlots,retainDraftExercises,draftCadence,draftIssue,draftPlan,unitLetter,stepValue,doseText,muscleLabel,normalize,splitCatalog,filterCatalog,matchesChip,primaryGroup,isBand,MUSCLE_CHIPS,moveItem,unitDirty});
+/* ---------- #122 bestehenden Plan im Assistenten bearbeiten (pure, getestet) ---------- */
+const cloneEx=ex=>JSON.parse(JSON.stringify(ex||[]));
+function titleSuffix(title,name){const t=String(title||''),pre=String(name||'').trim()+' · ';if(String(name||'').trim()&&t.startsWith(pre))return t.slice(pre.length);return t;}
+const isDayTitle=t=>DAY_FULL.includes(String(t||''));
+function exSig(ex){return JSON.stringify((ex||[]).map(e=>[e.name,Number(e.sets),Number(e.reps),e.unit||'',e.rest||'',e.superset||'',e.supersetRole||'']));}
+/* Aktiver Plan → Eingaben des Assistenten (Name, Ort, Rhythmus, Einheiten mit Übungen). */
+function planToEditInput(plan,settings,name){
+ const rows=(plan||[]).filter(p=>p&&Array.isArray(p.ex));
+ if(!rows.length)return null;
+ const cad=settings&&settings.cadence&&settings.cadence.mode==='interval'?settings.cadence:null;
+ const location=rows[0].location==='home'?'home':'gym';
+ const pname=String(name||'').trim();
+ const prefixed=!!pname&&rows.every(r=>String(r.title||'').startsWith(pname+' · '));
+ const grp=(r,short,list)=>({short,title:titleSuffix(r.title,pname),ex:cloneEx(r.ex),location:r.location==='home'?'home':'gym',rows:list.map(x=>({id:x.id,weekday:x.weekday}))});
+ if(cad){
+  const order=(cad.planOrder||[]).map(id=>rows.find(r=>String(r.id)===String(id))).filter(Boolean);
+  const list=order.length===rows.length?order:rows.slice().sort((a,b)=>a.weekday-b.weekday);
+  const groups=list.slice(0,4).map((r,i)=>grp(r,unitLetter(i),[r]));
+  return {mode:'interval',every:Number(cad.every)||3,anchor:String(cad.anchor||''),units:groups.length,days:[],variety:0,location,name:pname,prefixed,groups,tooMany:list.length>4};
+ }
+ const sorted=rows.slice().sort((a,b)=>a.weekday-b.weekday);
+ const days=sorted.map(r=>r.weekday);
+ // Einheiten im Wechsel (A/B …) nur erkennen, wenn Tag k genau Einheit k % n ist – sonst bleibt jeder Tag eigen.
+ let variety=0,groups=null;
+ for(let n=1;n<=Math.min(4,sorted.length-1)&&!groups;n++){
+  const ok=sorted.every((r,k)=>exSig(r.ex)===exSig(sorted[k%n].ex)&&titleSuffix(r.title,pname)===titleSuffix(sorted[k%n].title,pname));
+  if(ok){variety=n;groups=Array.from({length:n},(_,i)=>grp(sorted[i],unitLetter(i),sorted.filter((_,k)=>k%n===i)));}
+ }
+ if(!groups)groups=sorted.map(r=>grp(r,DAY_SHORT[r.weekday],[r]));
+ return {mode:'weekdays',days,variety,every:3,units:3,anchor:'',location,name:pname,prefixed,groups};
+}
+/* Übungen der bisherigen Einheiten in die neue Aufteilung übernehmen – nie neu generieren. */
+function fillEditUnits(units,base){
+ const notes=[];const g=(base&&base.groups)||[];if(!g.length)return {units,notes};
+ const assign=(u,k,copied)=>{const src=g[k];u.ex=cloneEx(src.ex);u.origin=k;u.copied=!!copied;u.location=src.location||u.location;
+  if(src.title&&!isDayTitle(src.title))u.title=src.title;};
+ const lettered=units.length&&String(units[0].id).startsWith('draft-u');
+ if(lettered){
+  units.forEach((u,i)=>{if(g[i])assign(u,i,false);});
+  const extra=units.slice(g.length).map(u=>u.short);if(extra.length)notes.push('Neue Einheit '+extra.join(', ')+': bitte Übungen auswählen.');
+ }else{
+  const used=new Set();
+  units.forEach(u=>{const k=g.findIndex(x=>x.rows.some(r=>r.weekday===u.weekday));if(k>=0){used.add(k);assign(u,k,false);}});
+  units.forEach(u=>{if(u.origin!=null)return;const k=g.findIndex((x,j)=>!used.has(j));if(k>=0){used.add(k);assign(u,k,false);}});
+  units.forEach((u,i)=>{if(u.origin!=null)return;const k=i%g.length;assign(u,k,true);notes.push(DAY_FULL[u.weekday]+' übernimmt die Übungen von „'+(g[k].title||g[k].short)+'“.');});
+ }
+ return {units,notes};
+}
+/* Neue Planzeilen: bisherige IDs bleiben (Verlauf, Entwürfe, Kalender), Zusatzfelder der Übungen auch. */
+function editRows(units,base,name,interval,oldPlan,idFn){
+ const pname=String(name||'').trim().slice(0,70)||'Mein individueller Trainingsplan';
+ const pools=((base&&base.groups)||[]).map(x=>x.rows.slice());
+ const old=new Map((oldPlan||[]).map(p=>[String(p.id),p]));
+ const rows=[];
+ units.forEach(u=>{
+  const ds=interval?[u.weekday]:(Array.isArray(u.days)&&u.days.length?u.days:[u.weekday]);
+  ds.forEach(d=>{
+   let id=null;
+   if(u.origin!=null&&!u.copied&&pools[u.origin]){const pool=pools[u.origin];let k=pool.findIndex(r=>r.weekday===d);if(k<0&&pool.length)k=0;if(k>=0){id=pool[k].id;pool.splice(k,1);}}
+   const prev=id!=null?old.get(String(id)):null;
+   const unitTitle=(!interval&&!Array.isArray(u.days)&&isDayTitle(u.title))?DAY_FULL[d]:u.title;
+   const title=base&&!base.prefixed?unitTitle:pname+' · '+unitTitle;
+   const row=Object.assign({},prev||{type:'full'},{id:id!=null?id:idFn(),weekday:d,title,location:u.location==='home'?'home':'gym',ex:cloneEx(u.ex)});
+   rows.push(row);
+  });
+ });
+ return rows.sort((a,b)=>a.weekday-b.weekday);
+}
+/* Was ändert sich? Für die Bestätigung vor dem Speichern. */
+function rhythmKey(mode,days,every,anchor,count){return mode==='interval'?'i|'+Number(every)+'|'+String(anchor)+'|'+count:'w|'+(days||[]).slice().sort((a,b)=>a-b).join(',')+'|'+count;}
+function editSummary(base,draft,rows){
+ const out=[];const sd=d=>d.map(x=>DAY_SHORT[x]).join(', ');
+ const before=base.mode==='interval'?'alle '+base.every+' Tage':sd(base.days);
+ const after=draft.mode==='interval'?'alle '+draft.every+' Tage':sd(rows.map(r=>r.weekday));
+ if(before!==after||base.mode!==draft.mode)out.push('Rhythmus: '+before+' → '+after);
+ const nb=base.groups.length,na=draft.units.length;
+ if(nb!==na)out.push('Einheiten: '+nb+' → '+na);
+ const kept=new Set(draft.units.filter(u=>u.origin!=null&&!u.copied).map(u=>u.origin));
+ base.groups.forEach((x,k)=>{if(!kept.has(k))out.push('Entfällt: '+(x.title||x.short)+' ('+x.ex.length+' '+(x.ex.length===1?'Übung':'Übungen')+')');});
+ const ex=draft.units.filter(u=>u.origin!=null&&!u.copied&&exSig(u.ex)!==exSig(base.groups[u.origin].ex)).length;
+ if(ex)out.push(ex+' '+(ex===1?'Einheit':'Einheiten')+' mit geänderten Übungen');
+ if(String(draft.name||'').trim()&&String(draft.name).trim()!==base.name)out.push('Name: „'+(base.name||'–')+'“ → „'+String(draft.name).trim()+'“');
+ return out;
+}
+window.ForgeLayoutBEditor=Object.freeze({planToEditInput,fillEditUnits,editRows,editSummary,rhythmKey,titleSuffix,swipeDirection,ownExercisesOk,draftUnits,draftSlots,retainDraftExercises,draftCadence,draftIssue,draftPlan,unitLetter,stepValue,doseText,muscleLabel,normalize,splitCatalog,filterCatalog,matchesChip,primaryGroup,isBand,MUSCLE_CHIPS,moveItem,unitDirty});
 if(typeof document==='undefined')return;
 
 /* ---------- environment ---------- */
@@ -297,6 +381,7 @@ ${E} button:focus-visible,${C} button:focus-visible{outline:2px solid ${ACC};out
 .forge-lb-ed-sheet .sh-head strong{display:block;font-size:22px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .forge-lb-ed-sheet .sh-x{width:44px;height:44px;flex:0 0 44px;border-radius:22px;border:1px solid #293346;background:#171e2a;color:#f3f7fc;display:flex;align-items:center;justify-content:center;padding:0}
 .forge-lb-ed-sheet p{margin:0;font-size:14px;color:#c3cddb;line-height:1.5}
+.forge-lb-ed-sheet .ed-sum{margin:0 0 4px;padding-left:18px;color:#f3f7fc;font-size:15px;line-height:1.5}
 .forge-lb-ed-sheet .sh-main{height:58px;border-radius:29px;border:0;background:${ACC};color:#142016;font:inherit;font-size:17px;font-weight:800}
 .forge-lb-ed-sheet .sh-sec{height:52px;border-radius:26px;border:1px solid #3a4556;background:#171e2a;color:#f3f7fc;font:inherit;font-size:16px;font-weight:700}
 .forge-lb-ed-sheet .sh-danger{height:52px;border-radius:26px;border:1px solid #4a2630;background:transparent;color:#ffc6c6;font:inherit;font-size:16px;font-weight:700}
@@ -385,12 +470,16 @@ function openDraft(opts){
  // Preserve previously chosen exercises when returning via the manual wizard.
  const previous=opts?.fromWizard?pendingManualDraft:null;
  pendingManualDraft=null;
+ let notes=[];
  if(previous)retainDraftExercises(units,previous);
+ else if(opts&&opts.edit)notes=fillEditUnits(units,opts.edit).notes;
+ if(previous&&opts&&opts.edit)units.forEach((u,i)=>{const o=previous.draft.units.find(x=>x.short===u.short)||previous.draft.units[i];if(o){u.origin=o.origin;u.copied=o.copied;if(o.title)u.title=o.title;}});
  ensureCss();closeEditor(true);
  const restoredIndex=previous?Math.max(0,Math.min(units.length-1,previous.unitIndex)):0;
  ed={unit:units[restoredIndex].id,open:previous?previous.open:0,staged:new Map(),status:'',tone:'',
-  wizardReturn:!!opts?.fromWizard,draft:{units,name:String(opts.name||''),mode:interval?'interval':'weekdays',every:Number(opts.every)||0,anchor:String(opts.anchor||'')}};
- root=el('div','forge-lb-ed');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Neuen Plan zusammenstellen');
+  wizardReturn:!!opts?.fromWizard,draft:{units,name:String(opts.name||''),mode:interval?'interval':'weekdays',every:Number(opts.every)||0,anchor:String(opts.anchor||''),edit:opts&&opts.edit||null}};
+ if(notes.length){ed.status=notes.join(' ');ed.tone='';}
+ root=el('div','forge-lb-ed');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label',opts&&opts.edit?'Plan bearbeiten – Übungen':'Neuen Plan zusammenstellen');
  installManualSwipe(root);
  document.body.append(root);document.body.classList.add('forge-lb-ed-open');
  document.addEventListener('keydown',onKey,true);
@@ -455,9 +544,9 @@ function render(){
   progress.setAttribute('aria-valuemin','1');progress.setAttribute('aria-valuemax','3');progress.setAttribute('aria-valuenow','3');
   for(let i=0;i<3;i++)progress.append(el('i','on'));
   top.append(x,progress,el('div','ed-step-count','3/3'));
-  inner.append(top,el('div','ed-kicker ed-kicker-flow','Neuer Plan · Übungen wählen'));
+  inner.append(top,el('div','ed-kicker ed-kicker-flow',ed.draft.edit?'Plan bearbeiten · Übungen':'Neuer Plan · Übungen wählen'));
  }else{
-  top.append(x,el('div','ed-kicker',ed.draft?'Neuer Plan · Übungen wählen':'Plan bearbeiten'),el('div','',''));
+  top.append(x,el('div','ed-kicker',ed.draft?(ed.draft.edit?'Plan bearbeiten · Übungen':'Neuer Plan · Übungen wählen'):'Plan bearbeiten'),el('div','',''));
   top.lastChild.style.width='44px';inner.append(top);
  }
  if(ed.blocked){
@@ -478,7 +567,8 @@ function render(){
  const w=stagedFor(ed.unit);
  const head=el('div','ed-title');const t=el('div');
  t.append(el('h1','',w.title||'Einheit'),el('small','',w.ex.length+' '+(w.ex.length===1?'Übung':'Übungen')+' · '+(w.location==='home'?'Zuhause':'Fitnessstudio')));
- const ren=btn('ed-pill',ed.draft?'Ort ändern':'Umbenennen',()=>renameSheet(w));ren.setAttribute('aria-label',ed.draft?'Trainingsort ändern':'Trainingseinheit umbenennen');
+ const nameable=!ed.draft||!!ed.draft.edit;
+ const ren=btn('ed-pill',nameable?'Umbenennen':'Ort ändern',()=>renameSheet(w));ren.setAttribute('aria-label',nameable?'Trainingseinheit umbenennen':'Trainingsort ändern');
  head.append(t,ren);inner.append(head);
 
  const body=el('div','ed-list');
@@ -496,7 +586,7 @@ function render(){
   const issue=draftIssue(ed.draft.units);
   const st=el('p','ed-status'+(ed.tone?' '+ed.tone:''),ed.status||(issue?'':'Alle Tage gefüllt'));st.setAttribute('role','status');
   if(!ed.status&&!issue)st.classList.add('ok');
-  const save=btn('ed-save'+(issue?' quiet':''),'Plan erstellen',createDraft);
+  const save=btn('ed-save'+(issue?' quiet':''),ed.draft.edit?'Änderungen speichern':'Plan erstellen',ed.draft.edit?saveEdit:createDraft);
   foot.append(st,save);inner.append(foot);return;
  }
  const dirty=dirtyIds();
@@ -674,6 +764,51 @@ function activateDraft(){
  try{if(typeof window.go==='function')window.go('plan');}catch(e){}
  toast('„'+name+'“ ist aktiv · '+(rhythm||(n+' '+(n===1?'Trainingstag':'Trainingstage'))));
 }
+/* #122: Bearbeiten speichert in den BESTEHENDEN Plan – kein neuer Plan, kein Archiv, IDs bleiben. */
+function saveEdit(){
+ const issue=draftIssue(ed.draft.units);
+ if(issue){ed.status=issue;ed.tone='err';const bad=ed.draft.units.find(u=>!u.ex.length);if(bad)ed.unit=bad.id;render();return;}
+ const base=ed.draft.edit,mkId=()=>typeof uid==='function'?uid():Date.now().toString(36)+Math.random().toString(36).slice(2);
+ const name=String(ed.draft.name||'').trim().slice(0,70)||base.name||'Mein individueller Trainingsplan';
+ const rows=editRows(ed.draft.units,base,name,ed.draft.mode==='interval',plans(),mkId);
+ const lines=editSummary(base,ed.draft,rows);
+ const rhythmChanged=rhythmKey(base.mode,base.days,base.every,base.anchor,base.groups.length)!==rhythmKey(ed.draft.mode,rows.map(r=>r.weekday),ed.draft.every,ed.draft.anchor,ed.draft.units.length);
+ const moves=typeof state!=='undefined'&&state.forgeWeekMoves&&Object.keys(state.forgeWeekMoves).length;
+ if(rhythmChanged&&moves)lines.push('Einzeln verschobene Trainingstage werden zurückgesetzt.');
+ openSheet('Änderungen speichern?',s=>{
+  s.append(sheetHead('Plan bearbeiten','Änderungen speichern?'));
+  if(lines.length){const ul=el('ul','ed-sum');lines.forEach(t=>ul.append(el('li','',t)));s.append(ul);}
+  else s.append(el('p','','Keine Änderungen am Rhythmus – nur Übungen und Einstellungen werden übernommen.'));
+  s.append(el('p','','Dein Plan bleibt aktiv. Gespeicherte Trainings und dein Verlauf bleiben unverändert.'));
+  s.append(btn('sh-main','Änderungen speichern',()=>{closeSheet();applyEdit(rows,name,rhythmChanged);}));
+  s.append(btn('sh-sec','Weiter bearbeiten',closeSheet));
+ });
+}
+function applyEdit(rows,name,rhythmChanged){
+ if(typeof state==='undefined'||state.activeWorkout){ed.status='Bitte zuerst dein laufendes Workout abschließen.';ed.tone='err';render();return;}
+ const raw=(()=>{try{return localStorage.getItem(KEY);}catch(e){return null;}})();
+ const snap=JSON.stringify({moves:state.forgeWeekMoves===undefined?null:state.forgeWeekMoves,plan:state.plan,settings:state.settings,name:state.activePlanName});
+ try{
+  let cad=null;
+  if(ed.draft.mode==='interval'){cad=draftCadence(rows,ed.draft.every,ed.draft.anchor);if(window.ForgeCadenceCore)window.ForgeCadenceCore.validate(cad);}
+  state.plan=rows;
+  state.settings={...state.settings,days:rows.length,weekdays:rows.map(d=>d.weekday),cadence:cad};
+  if(rhythmChanged)state.forgeWeekMoves=null;
+  state.activePlanName=name;
+  save();
+  const copy=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(!copy||!Array.isArray(copy.plan)||copy.plan.map(p=>p.id).join()!==rows.map(p=>p.id).join())throw Error('verify');
+ }catch(err){
+  console.error('FORGE: Plan bearbeiten',err);
+  try{const o=JSON.parse(snap);state.plan=o.plan;state.settings=o.settings;state.forgeWeekMoves=o.moves;state.activePlanName=o.name;if(raw!=null)localStorage.setItem(KEY,raw);}catch(e){}
+  ed.status='Speichern fehlgeschlagen. Dein bisheriger Plan bleibt unverändert.';ed.tone='err';render();return;
+ }
+ closeEditor(true);
+ try{if(typeof window.render==='function')window.render();}catch(e){console.error('FORGE: Ansicht nach Planbearbeitung',e);}
+ try{if(typeof window.go==='function')window.go('plan');}catch(e){}
+ try{window.dispatchEvent(new CustomEvent('forge:plan-edited'));}catch(e){}
+ toast('„'+name+'“ gespeichert');
+}
 /* Same guards and verified write as ForgeActivePlanEdit.commitStaged, for
    plans that contain own exercises created with „Individuell“. */
 function commitOwn(p,x){
@@ -730,10 +865,10 @@ function sheetHead(kicker,title){
  h.append(t,x);return h;
 }
 function askDiscard(){
- const draft=!!ed?.draft;
+ const draft=!!ed?.draft&&!ed.draft.edit,editing=!!ed?.draft?.edit;
  openSheet('Änderungen verwerfen?',s=>{
   s.append(sheetHead('',draft?'Neuen Plan verwerfen?':'Änderungen verwerfen?'));
-  s.append(el('p','',draft?'Deine ausgewählten Übungen gehen verloren. Dein aktueller Plan bleibt unverändert.':'Du hast Änderungen am Plan, die noch nicht gespeichert sind.'));
+  s.append(el('p','',draft?'Deine ausgewählten Übungen gehen verloren. Dein aktueller Plan bleibt unverändert.':editing?'Deine Änderungen an Rhythmus und Übungen gehen verloren. Dein Plan bleibt genau wie bisher.':'Du hast Änderungen am Plan, die noch nicht gespeichert sind.'));
   if(!draft)s.append(btn('sh-main','Plan speichern',()=>{closeSheet();saveAll();}));
   s.append(btn('sh-danger','Verwerfen',()=>{closeSheet();closeEditor(true);}));
   s.append(btn('sh-sec','Weiter bearbeiten',closeSheet));
@@ -741,8 +876,9 @@ function askDiscard(){
 }
 function renameSheet(w){
  openSheet('Trainingseinheit umbenennen',s=>{
-  s.append(sheetHead(ed.draft?w.label:'Trainingseinheit',ed.draft?'Trainingsort':'Name & Trainingsort'));
-  const lab=el('label','','Name');const input=el('input');input.type='text';input.maxLength=90;input.value=w.title;lab.append(input);if(!ed.draft)s.append(lab);
+  s.append(sheetHead(ed.draft?w.label:'Trainingseinheit',ed.draft&&!ed.draft.edit?'Trainingsort':'Name & Trainingsort'));
+  const nameable=!ed.draft||!!ed.draft.edit;
+  const lab=el('label','','Name');const input=el('input');input.type='text';input.maxLength=90;input.value=w.title;lab.append(input);if(nameable)s.append(lab);
   let loc=w.location;
   const seg=el('div','sh-seg');seg.setAttribute('role','radiogroup');seg.setAttribute('aria-label','Trainingsort');
   [['gym','Fitnessstudio'],['home','Zuhause']].forEach(([v,txt])=>{const b=btn('',txt,()=>{loc=v;seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-checked',String(x===b)));});b.setAttribute('role','radio');b.setAttribute('aria-checked',String(v===loc));seg.append(b);});
@@ -753,7 +889,7 @@ function renameSheet(w){
    if(!name){err.textContent='Bitte einen Namen eingeben.';input.focus();return;}
    w.title=name;w.location=loc;closeSheet();render();
   }));
-  if(!ed.draft)setTimeout(()=>input.focus(),60);
+  if(nameable)setTimeout(()=>input.focus(),60);
  });
 }
 
@@ -900,7 +1036,10 @@ function intercept(e){
  const t=e.target.closest&&e.target.closest('button');if(!t||!t.closest('#plan'))return;
  const txt=(t.textContent||'').trim();
  if(t.classList.contains('forge-lb-tile')&&/Plan bearbeiten/.test(txt)){
-  e.preventDefault();e.stopImmediatePropagation();openEditor();return;
+  e.preventDefault();e.stopImmediatePropagation();
+  // #122: „Plan bearbeiten“ öffnet den vollständigen Assistenten mit allen bisherigen Werten.
+  if(plans().length&&typeof window.ForgeLayoutBWizardEditPlan==='function'&&window.ForgeLayoutBWizardEditPlan())return;
+  openEditor();return;
  }
  if(t.classList.contains('forge-lb-row')&&/^Übungskatalog/.test(txt)){
   e.preventDefault();e.stopImmediatePropagation();openBrowse();

@@ -377,14 +377,17 @@ function start(id){
  const r={id:c.id,name:c.name,rounds:c.rounds,itemsCount:c.items.length,phases:ph,idx:0,running:true,endsAt:0,left:0,startedAt:Date.now(),pausedAt:0,pausedMs:0,done:false};
  phaseStart(r,0,true);setRun(r);openRun();
 }
-function advance(to){
+function advance(to,auto){
  const r=run();if(!r)return;
  const target=typeof to==='number'?to:r.idx+1;
  if(target>=r.phases.length){r.done=true;r.running=false;r.endsAt=0;r.idx=r.phases.length;setRun(r);drawRun();return;}
  const keepPaused=!r.running;
  phaseStart(r,Math.max(0,target),!keepPaused);
  setRun(r);drawRun();
- try{navigator.vibrate?.(r.phases[r.idx]&&r.phases[r.idx].type==='work'?[120]:[60]);}catch(e){}
+ // #121: Startton/Vibration/Ansage über das Signal-Modul (einzeln abschaltbar)
+ const C=window.ForgeCircuitCuesUI;
+ if(C)C.onPhase(r,auto===true);
+ else try{navigator.vibrate?.(r.phases[r.idx]&&r.phases[r.idx].type==='work'?[120]:[60]);}catch(e){}
 }
 function back(){
  const r=run();if(!r)return;
@@ -452,7 +455,8 @@ function drawRun(){
  const p=r.phases[r.idx];const works=r.phases.filter(q=>q.type==='work');
  const workNo=r.phases.slice(0,r.idx+1).filter(q=>q.type==='work').length;
  const pos=el('div','zr-pos','Runde '+(p.round+1)+'/'+r.rounds+' · Übung '+(p.type==='work'?p.index+1:Math.min(p.index+1,r.itemsCount))+'/'+r.itemsCount);
- top.append(x,pos);inner.append(top);
+ const snd=window.ForgeCircuitCuesUI?window.ForgeCircuitCuesUI.button():null;
+ top.append(...[x,snd,pos].filter(Boolean));inner.append(top);
  const bar=el('div','zr-bar');const bi=el('i');bi.style.width=Math.round(workNo/Math.max(1,works.length)*100)+'%';bar.append(bi);inner.append(bar);
  const nxt=p.type==='work'?nextWork(r.phases,r.idx):p;
  if(p.type==='work'){
@@ -479,9 +483,10 @@ function drawRun(){
 function tickRun(){
  const r=run();if(!r){closeRun();return;}if(!pr||r.done)return;
  const p=r.phases[r.idx];if(!p)return;
+ try{window.ForgeCircuitCuesUI?.onTick(r);}catch(e){}
  if(r.running&&p.secs>0){
   const left=remaining(r);
-  if(left<=0){advance();return;}
+  if(left<=0){advance(undefined,true);return;}
   const b=$('forgeZkBig');if(b)b.textContent=clock(left);
  }
 }

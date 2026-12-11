@@ -311,6 +311,19 @@ ${H} .forge-lb-ring-txt{position:absolute;inset:0;display:flex;flex-direction:co
 ${H} .forge-lb-ring-txt b{font-size:clamp(46px,15vw,62px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:#f3f7fc}
 ${H} .forge-lb-ring-txt span{font-size:14px;color:#95a3b7;margin-top:6px}
 ${H} .forge-lb-rest-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+/* #78: −15 / +15 direkt unter der Pausenuhr, gleich groß */
+${H} .forge-lb-rest-adj{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(300px,82vw)}
+${H} .forge-lb-adj{height:52px;border-radius:26px;border:1.5px solid #9EFF00;background:#121925;color:#f3f7fc;font:800 17px/1 Inter,system-ui,sans-serif;touch-action:manipulation}
+${H} .forge-lb-adj:active{background:rgba(158,255,0,.16)}
+${H} .forge-lb-adj-note{min-height:16px;margin-top:-8px;font-size:12px;color:#c8f169;text-align:center}
+#workout.forge-lb-rest-over .forge-lb-ring-txt b{color:#ffcf6b}
+/* Ring, ±15 und Aktionen passen ohne Überlappen auf kleine Displays */
+${H} .forge-lb-rest-mid{gap:12px}
+${H} .forge-lb-ring{width:min(232px,60vw,31dvh)}
+${H} .forge-lb-rest-row{flex-wrap:nowrap}
+${H} .forge-lb-rest-row .forge-lb-pill{height:40px;padding:0 13px;font-size:13px;white-space:nowrap}
+@media (max-height:700px){${H} .forge-lb-ring{width:min(200px,56vw,28dvh)}${H} .forge-lb-adj{height:46px}${H} .forge-lb-rest-mid{gap:9px}}
+@media (max-height:620px){${H} .forge-lb-adj-note{display:none}${H} .forge-lb-ring{width:min(150px,26dvh)}${H} .forge-lb-adj{height:42px;font-size:15px}${H} .forge-lb-rest-mid{gap:7px}}
 ${H} .forge-lb-pill{height:48px;border-radius:24px;border:1px solid #293346;background:#171e2a;color:#f3f7fc;font-size:14px;font-weight:700;padding:0 18px;display:flex;align-items:center;gap:8px}
 ${H} .forge-lb-rest-foot{display:flex;flex-direction:column;gap:10px}
 ${H} .forge-lb-nextcard{background:#171e2a;border:1px solid #293346;border-radius:22px;padding:14px 16px}
@@ -442,7 +455,7 @@ function build(shell){
  clock.addEventListener('click',()=>$('forgeLivePause')?.click());
  const cancel=el('button','forge-lb-cancel');cancel.type='button';
  cancel.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Abbrechen</span>';
- cancel.setAttribute('aria-label','Workout abbrechen');cancel.addEventListener('click',confirmDiscard);
+ cancel.setAttribute('aria-label','Workout abbrechen');cancel.addEventListener('click',e=>{e.stopPropagation();confirmDiscard();});
  top.append(cancel,list,segs,clock);
 
  const tech=el('button','forge-lb-tech');tech.type='button';tech.innerHTML=SVG.up+'<span>Technik</span>';
@@ -496,25 +509,30 @@ function buildRest(){
  ring.innerHTML='<svg viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="116" fill="none" stroke="#202a38" stroke-width="14"/><circle class="forge-lb-arc" cx="130" cy="130" r="116" fill="none" stroke="'+ACC+'" stroke-width="14" stroke-linecap="round" stroke-dasharray="729" stroke-dashoffset="0" transform="rotate(-90 130 130)"/></svg>';
  const txt=el('div','forge-lb-ring-txt');const big=el('b','','0:00');const of=el('span','','');txt.append(big,of);ring.append(txt);
  const row=el('div','forge-lb-rest-row');
- const add=el('button','forge-lb-pill','+ 30 Sek.');add.type='button';
- add.addEventListener('click',()=>{if(typeof window.forge130RestAdd==='function')window.forge130RestAdd(30);setTimeout(tick,0);});
+ // #78: −15 / +15 direkt unter der Pausenuhr – ändert die laufende Pause und merkt sie für diese Übung
+ const adj=el('div','forge-lb-rest-adj');
+ const m15=el('button','forge-lb-adj','−15 Sek.');m15.type='button';m15.setAttribute('aria-label','Pause 15 Sekunden kürzer');
+ const p15=el('button','forge-lb-adj','+15 Sek.');p15.type='button';p15.setAttribute('aria-label','Pause 15 Sekunden länger');
+ m15.addEventListener('click',()=>{restStep(-15);setTimeout(tick,0);});p15.addEventListener('click',()=>{restStep(15);setTimeout(tick,0);});
+ adj.append(m15,p15);
+ const adjNote=el('div','forge-lb-adj-note','');adjNote.setAttribute('aria-live','polite');
  const pause=el('button','forge-lb-pill');pause.type='button';pause.innerHTML=SVG.pause+'<span>Training pausieren</span>';
  pause.addEventListener('click',()=>$('forgeLivePause')?.click());
  const adjust=el('button','forge-lb-pill','Pause anpassen');adjust.type='button';
  adjust.setAttribute('aria-label','Pausenzeiten anpassen');
  adjust.addEventListener('click',openRestEditor);
- row.append(add,pause,adjust);
+ row.append(pause,adjust);
  const kick=el('div','forge-lb-rest-kick');kick.append(check,kicker);
- mid.append(kick,ring,row);
+ mid.append(kick,ring,adj,adjNote,row);
  const foot=el('div','forge-lb-rest-foot');
  const card=el('div','forge-lb-nextcard');const cs=el('small','','Als Nächstes');const cb=el('b','','');card.append(cs,cb);
  const go=el('button','forge-lb-rest-go','Zum nächsten Satz');go.type='button';
  go.addEventListener('click',()=>{if(typeof window.forge130RestSkip==='function')window.forge130RestSkip();setTimeout(tick,0);});
  const note=el('div','forge-lb-rest-note','Automatische Satzpause · Dauer in den Einstellungen');
- const quit=el('button','forge-lb-rest-cancel','Workout abbrechen');quit.type='button';quit.addEventListener('click',confirmDiscard);
- foot.append(card,go,note,quit);
+ const quit=el('button','forge-lb-rest-cancel','Workout abbrechen');quit.type='button';quit.addEventListener('click',e=>{e.stopPropagation();confirmDiscard();});
+ foot.append(card,go,quit); // Hinweis „Dauer in den Einstellungen“ entfällt: Pause wird jetzt direkt per ±15 pro Übung eingestellt
  root.append(head,bar,mid,foot);
- return {root,bar,fill,barTo:null,saved,net,big,of,arc:ring.querySelector('.forge-lb-arc'),ring,pauseText:pause.querySelector('span'),nextText:cb,total:0,last:null};
+ return {root,bar,fill,barTo:null,saved,net,big,of,adjNote,arc:ring.querySelector('.forge-lb-arc'),ring,pauseText:pause.querySelector('span'),nextText:cb,total:0,last:null};
 }
 
 /* ---------- actions ---------- */
@@ -665,6 +683,30 @@ function saveAndFinish(){
  try{$('workoutExercises')?.closest('details')?.removeAttribute('open');btn.click();}catch(e){console.error(e);}
  setTimeout(()=>{saving=0;if(nodes&&nodes.main)nodes.main.disabled=false;},4000);
 }
+/* #78: laufende Pause ±15 s, ohne Neustart; neue Dauer gilt dauerhaft für die Planübung.
+ * Bei nur für heute getauschter Übung bleibt die Änderung in dieser Einheit (Plan-Übung wäre eine andere). */
+let restTap=0;
+function restStep(d){
+ const st=live();if(!st||!st.forgeRest)return null;
+ if(Date.now()-restTap<180)return null;restTap=Date.now();
+ const before=Number(st.forgeRest.seconds)||0;
+ const n=adjustRest(st.forgeRest,d,Date.now(),st.activeWorkout.forgePausedAt);delete n.left;
+ const total=Math.max(15,Math.min(600,(before||0)+d));n.seconds=total;
+ st.forgeRest=n;
+ const p=plan(),f=focus();
+ const i=Number.isInteger(n.i)?n.i:(f?f.i:-1);
+ const draft=st.workoutDraft&&p&&String(st.workoutDraft.planId)===String(p.id)?st.workoutDraft:null;
+ let where='';
+ if(p&&p.ex&&p.ex[i]){
+  const dn=draft&&draft.exercises&&draft.exercises[i]&&draft.exercises[i].name,pn=p.ex[i].name;
+  if(!dn||dn===pn){p.ex[i].rest=total;if(draft&&draft.restOverride&&typeof draft.restOverride==='object')delete draft.restOverride[i];where=pn;}
+  else{if(draft){draft.restOverride=draft.restOverride&&typeof draft.restOverride==='object'?draft.restOverride:{};draft.restOverride[i]=total;}where=dn+' (nur heute)';}
+ }
+ try{save();}catch(e){}
+ try{if(typeof forge130RenderRest==='function')forge130RenderRest();}catch(e){}
+ if(nodes&&nodes.rest){nodes.rest.total=total;setText(nodes.rest.adjNote,where?'Pause für '+where+': '+formatShort(total)+' · gemerkt':'');}
+ return total;
+}
 function confirmFinish(){
  const st=workoutStats();
  openSheet('Training beenden?',sh=>{
@@ -686,7 +728,10 @@ function confirmDiscard(){
   const h=el('div','forge-lb-sheet-head');const t=el('div');t.append(el('strong','','Workout wirklich verwerfen?'));h.append(t);sh.append(h);
   sh.append(el('p','forge-lb-tnote','Dieses Training wird nicht gespeichert. Alle bisher erfassten Sätze und Zeiten dieser Einheit gehen verloren.'));
   const cont=el('button','forge-lb-sheet-main','Weiter trainieren');cont.type='button';cont.addEventListener('click',closeSheet);
-  const drop=el('button','forge-lb-sheet-danger','Workout verwerfen');drop.type='button';drop.addEventListener('click',()=>{closeSheet();discardWorkout();});
+  const drop=el('button','forge-lb-sheet-danger','Workout endgültig verwerfen');drop.type='button';
+  // Schutz vor Geister-/Doppeltipps: erst nach kurzer Zeit scharf, nur echte Klicks auf genau diese Taste
+  drop.disabled=true;setTimeout(()=>{drop.disabled=false;},450);
+  drop.addEventListener('click',e=>{e.stopPropagation();if(drop.disabled)return;closeSheet();discardWorkout();});
   sh.append(cont,drop);
  });
  sheetWrap?.classList.add('forge-lb-top-sheet');
@@ -695,6 +740,8 @@ function confirmDiscard(){
 function discardWorkout(){
  const st=typeof state!=='undefined'?state:null;if(!st||!st.activeWorkout)return false;
  const before=Array.isArray(st.workouts)?st.workouts.length:0;
+ window.__forgeDiscardConfirmedAt=Date.now();   // #74: bewusst bestätigt – keine Wiederherstellung anbieten
+ try{localStorage.removeItem('forge-session-rescue-v1');}catch(e){}
  discardSession(st);
  try{if(typeof save==='function')save();}catch(e){console.error('FORGE Workout verwerfen',e);}
  if((st.workouts||[]).length!==before)console.error('FORGE: Verwerfen hat die Historie verändert');
@@ -937,7 +984,15 @@ function renderRest(s,p,draft,i,j,cur){
  if(!running){R.total=0;w.classList.remove('forge-lb-rest-min');return;}
  const remain=parseClock(timer.querySelector('.forge-rest-digits')?.textContent);
  const sel=Number(timer.querySelector('select')?.value)||0;
- if(remain!=null){
+ const fr=s.forgeRest,base=s.activeWorkout.forgePausedAt||Date.now();
+ const over=fr&&Number(fr.endAt)?Math.floor((base-Number(fr.endAt))/1000):-1;
+ if(fr&&Number(fr.seconds)>0&&R.total!==Number(fr.seconds)&&(remain==null||remain<=Number(fr.seconds)))R.total=Number(fr.seconds);
+ w.classList.toggle('forge-lb-rest-over',over>=1);
+ if(over>=1){
+  // #78: Überziehungszeit statt stummer 0:00 – weiter geht es erst mit „Zum nächsten Satz“
+  setText(R.big,'−'+formatShort(over));setText(R.of,'Pause vorbei');
+  R.arc.setAttribute('stroke-dashoffset','729');R.ring.setAttribute('aria-label','Pause seit '+formatShort(over)+' vorbei');
+ }else if(remain!=null){
   if(!R.total||remain>R.total)R.total=Math.max(remain,sel);
   setText(R.big,formatShort(remain));
   setText(R.of,'von '+formatShort(R.total));

@@ -54,7 +54,7 @@ function strengthSummary(s){
  if(s.place==='home'||s.place==='both')rows.splice(2,0,['Geräte zuhause',equipText(s.equip)]);
  return rows;
 }
-function strengthSteps(s){return s.how==='manual'?['how','mname','mdays']:['how','basics',...(s.place==='home'||s.place==='both'?['equip']:[]),'split','rhythm','create'];}
+function strengthSteps(s){if(s.edit)return ['mname','mdays'];return s.how==='manual'?['how','mname','mdays']:['how','basics',...(s.place==='home'||s.place==='both'?['equip']:[]),'split','rhythm','create'];}
 function mobilitySteps(m){return ['how',m.how==='custom'?'pick':'gen','when','save'];}
 function canContinue(kind,step,s){
  if(kind==='strength'){
@@ -265,6 +265,26 @@ function open(kind){
  return true;
 }
 function close(){if(root){root.remove();root=null;document.removeEventListener('keydown',onKey,true);}}
+/* #122: bestehenden Plan im selben Assistenten bearbeiten – alle Werte vorausgefüllt. */
+function openEdit(){
+ if(!enabled()||typeof state==='undefined'||!state||!Array.isArray(state.plan)||!state.plan.length)return false;
+ const E=window.ForgeLayoutBEditor;if(!E||typeof E.planToEditInput!=='function')return false;
+ try{window.ForgeLayoutBEditorClearManualDraft?.();}catch(e){}
+ if(state.activeWorkout){
+  flow={kind:null,s:{},step:0,fromType:false,error:'Während eines laufenden Trainings bleibt der Plan unverändert. Beende zuerst dein Workout – deine Sätze bleiben gespeichert.'};
+ }else{
+  const base=E.planToEditInput(state.plan,state.settings,state.activePlanName);if(!base)return false;
+  const d=defaultsStrength();
+  flow={kind:'strength',fromType:false,step:0,error:'',s:Object.assign(d,{how:'manual',edit:base,name:base.name,mplace:base.location,
+   mmode:base.mode,mdays:base.mode==='weekdays'?base.days.slice():d.mdays,mvariety:base.variety,mevery:base.mode==='interval'?base.every:3,
+   munits:base.mode==='interval'?base.units:Math.max(1,Math.min(4,base.groups.length)),manchor:base.anchor||d.manchor})};
+ }
+ if(!$('forgeLayoutBWizardStyle')){const st=el('style');st.id='forgeLayoutBWizardStyle';st.textContent=CSS;document.head.append(st);}
+ close();
+ root=el('div','forge-lb-wiz');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Plan bearbeiten');
+ installSwipe(root);document.body.append(root);document.addEventListener('keydown',onKey,true);
+ render();return true;
+}
 /* Return from the exercise picker without resetting the manual plan setup. */
 function resumeManualDraft(){
  if(!enabled()||!flow||flow.kind!=='strength'||flow.s?.how!=='manual'||flow.done)return false;
@@ -346,7 +366,7 @@ function createStrength(){
 function openOwnPlan(){
  const s=flow.s;
  if(typeof window.ForgeLayoutBEditorDraft!=='function'){flow.error='Der Plan-Editor ist noch nicht geladen. Bitte erneut versuchen.';render();return;}
- const opened=window.ForgeLayoutBEditorDraft({mode:s.mmode,days:s.mdays,every:s.mevery,units:s.munits,variety:s.mvariety,anchor:s.manchor,location:s.mplace,name:s.name,fromWizard:true});
+ const opened=window.ForgeLayoutBEditorDraft({mode:s.mmode,days:s.mdays,every:s.mevery,units:s.munits,variety:s.mvariety,anchor:s.manchor,location:s.mplace,name:s.name,fromWizard:true,edit:s.edit||null});
  if(opened)close();else{flow.error='Der Plan-Editor konnte nicht geöffnet werden.';render();}
 }
 function saveMobilityPlan(){
@@ -472,7 +492,7 @@ function render(){
   counted.forEach((_,k)=>prog.append(el('i',k<=idx?'on':'')));
   top.append(prog,el('div','wz-count',(idx+1)+'/'+counted.length));
  }else{
-  top.append(el('div','wz-kicker',flow.kind==='mobility'?'Mobilitätsplan':flow.kind==='strength'?'Neuer Plan':'Neuer Plan'));
+  top.append(el('div','wz-kicker',flow.kind==='mobility'?'Mobilitätsplan':flow.s&&flow.s.edit?'Plan bearbeiten':'Neuer Plan'));
   top.append(el('div','wz-count',''));
  }
  inner.append(top);
@@ -499,7 +519,7 @@ function render(){
    body.append(el('p','wz-note','Dein aktueller Plan bleibt aktiv, bis der neue erstellt ist. Danach wird er archiviert.'));
    nextLabel='Weiter';
   }else if(step==='mdays'){
-   head.append(el('h2','','Wie oft möchtest du trainieren?'),el('p','','Wähle feste Wochentage oder alle X Tage und wie viele unterschiedliche Einheiten du möchtest.'));
+   head.append(el('h2','',s.edit?'Trainingstage & Rhythmus':'Wie oft möchtest du trainieren?'),el('p','',s.edit?'Deine bisherigen Einstellungen sind ausgewählt. Deine Übungen bleiben erhalten – im nächsten Schritt siehst und änderst du sie.':'Wähle feste Wochentage oder alle X Tage und wie viele unterschiedliche Einheiten du möchtest.'));
    const seg=el('div','wz-seg');seg.setAttribute('role','radiogroup');seg.setAttribute('aria-label','Trainingsrhythmus');
    [['weekdays','Feste Wochentage'],['interval','Alle X Tage']].forEach(([v,t])=>{const x=el('button','',t);x.type='button';x.setAttribute('role','radio');x.setAttribute('aria-checked',String(s.mmode===v));x.addEventListener('click',()=>{s.mmode=v;render();});seg.append(x);});
    body.append(seg);
@@ -528,7 +548,8 @@ function render(){
    }
    nextLabel='Übungen auswählen';
   }else if(step==='mname'){
-   head.append(el('h2','','Wie soll dein Plan heißen?'),el('p','','Gib deinem Plan einen Namen und wähle den Trainingsort. Danach legst du deinen Trainingsrhythmus fest.'));
+   head.append(el('h2','',s.edit?'Plan bearbeiten':'Wie soll dein Plan heißen?'),el('p','',s.edit?'Name und Trainingsort deines aktuellen Plans. Danach Rhythmus und Übungen – gespeichert wird erst ganz am Ende.':'Gib deinem Plan einen Namen und wähle den Trainingsort. Danach legst du deinen Trainingsrhythmus fest.'));
+   if(s.edit&&s.edit.tooMany)body.append(el('p','wz-note','Hinweis: Im Wechsel sind höchstens 4 Einheiten möglich – weitere Einheiten deines Plans werden hier nicht angezeigt.'));
    const f=el('label','wz-field');f.append(el('span','wz-label','Name deines Plans (optional)'));
    const inp=el('input');inp.type='text';inp.maxLength=70;inp.placeholder='Zum Beispiel „Mein 3er-Split“';inp.value=s.name||'';inp.autocomplete='off';
    inp.addEventListener('input',()=>{s.name=inp.value;});f.append(inp);
@@ -710,7 +731,7 @@ function install(){
  document.addEventListener('click',intercept,true);
  setInterval(()=>{if(document.visibilityState!=='hidden')mobilityEntry();},800);
  mobilityEntry();
- window.ForgeLayoutBWizardOpen=open;
+ window.ForgeLayoutBWizardOpen=open;window.ForgeLayoutBWizardEditPlan=openEdit;
  window.ForgeLayoutBWizardResumeManualDraft=resumeManualDraft;
  return true;
 }
