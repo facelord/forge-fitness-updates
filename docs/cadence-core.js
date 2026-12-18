@@ -54,7 +54,9 @@
     validate(c);
     const due=next(c,fromDate);
     const original=toOrdinal(due.date),target=toOrdinal(toDate);
-    if(target<=original)throw Error('Bitte einen späteren Trainingstag wählen.');
+    // #124: in beide Richtungen – später oder wieder vorziehen, frühestens auf heute (fromDate).
+    if(target===original)throw Error('Das Training liegt bereits auf diesem Tag.');
+    if(target<toOrdinal(fromDate))throw Error('Ein Training kann nicht in die Vergangenheit verschoben werden.');
     if(target-toOrdinal(fromDate)>90)throw Error('Verschieben ist maximal 90 Tage im Voraus möglich.');
     const rotationOffset=(c.rotationOffset||0)+due.step;
     const shifted={...c,anchor:toDate,rotationOffset:rotationOffset%c.planOrder.length};

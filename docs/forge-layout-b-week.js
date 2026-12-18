@@ -29,6 +29,18 @@ function addDays(iso,n){const [y,m,d]=iso.split('-').map(Number);const t=new Dat
 function weekdayOf(iso){const [y,m,d]=iso.split('-').map(Number);return (new Date(Date.UTC(y,m-1,d)).getUTCDay()+6)%7;}
 function shortDate(iso){const [,m,d]=iso.split('-').map(Number);return DAYS[weekdayOf(iso)]+' '+d+'.'+m+'.';}
 function shiftChoices(dueIso,count){return Array.from({length:count||7},(_,i)=>addDays(dueIso,i+1));}
+/* #124: frühere Tage zum Vorziehen – heute bis einen Tag vor dem aktuellen Termin (höchstens 7). */
+function pullChoices(todayIso,dueIso,trainedToday){
+ const out=[];let d=trainedToday?addDays(todayIso,1):todayIso;
+ while(d<dueIso&&out.length<7){out.push(d);d=addDays(d,1);}
+ return out;
+}
+/* Schnellaktionen relativ zum AKTUELL geplanten Termin (pure, getestet). */
+function quickShift(todayIso,dueIso,trainedToday){
+ const min=trainedToday?addDays(todayIso,1):todayIso;
+ const earlier=addDays(dueIso,-1);
+ return {minus:earlier>=min?earlier:null,plus:addDays(dueIso,1),today:!trainedToday&&dueIso>todayIso?todayIso:null};
+}
 /* Interval cadence for an existing weekday plan (same shape cadence.js stores). */
 function toIntervalPlan(plan,every,anchor){
  const order=plan.slice().sort((a,b)=>a.weekday-b.weekday);
@@ -43,7 +55,7 @@ function toWeekdayPlan(plan,cadence,days){
  if(sorted.length!==order.length)return null;
  return order.map((p,i)=>[p.id,sorted[i],titleForWeekday(p.title,sorted[i])]);
 }
-window.ForgeLayoutBWeek=Object.freeze({letter,stripSuffix,titleForSlot,titleForWeekday,addDays,weekdayOf,shortDate,shiftChoices,toIntervalPlan,toWeekdayPlan,MAX_UNITS});
+window.ForgeLayoutBWeek=Object.freeze({letter,stripSuffix,titleForSlot,titleForWeekday,addDays,weekdayOf,shortDate,shiftChoices,pullChoices,quickShift,toIntervalPlan,toWeekdayPlan,MAX_UNITS});
 if(typeof document==='undefined')return;
 
 /* ---------- environment ---------- */
@@ -54,6 +66,9 @@ const C=()=>window.ForgeCadenceCore;
 const S=()=>window.ForgeCadenceSchedule;
 const plans=()=>typeof state!=='undefined'&&Array.isArray(state.plan)?state.plan:[];
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+/* Krafttraining an diesem lokalen Kalendertag schon gespeichert? (kein Doppeltermin beim Vorziehen) */
+function localDay(v){const d=new Date(v);if(isNaN(d))return String(v||'').slice(0,10);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function trainedOn(iso){try{return ((typeof state!=='undefined'&&state.workouts)||[]).some(w=>w&&Array.isArray(w.entries)&&w.entries.length&&localDay(w.date)===iso);}catch(e){return false;}}
 function active(){try{return S()?.getActive()||null;}catch(e){return null;}}
 function weekMoves(){try{return typeof forge130WeekMoves==='function'?forge130WeekMoves():{};}catch(e){return {};}}
 function curDay(p){try{return typeof forge130Weekday==='function'?forge130Weekday(p):p.weekday;}catch(e){return p.weekday;}}
@@ -104,6 +119,10 @@ ${W} .wk-unit b{font-size:15px;font-weight:700;overflow-wrap:anywhere}
 ${W} .wk-unit small{font-size:12px;color:#95a3b7}
 ${W} .wk-unit em{font-style:normal;font-size:13px;color:${ACC};font-weight:700;white-space:nowrap}
 ${W} .wk-unit.moved small{color:#ffb547}
+${W} .wk-quick{display:flex;gap:8px;flex-wrap:wrap}
+${W} .wk-qbtn{flex:1 1 auto;min-height:44px;border-radius:22px;border:1.5px solid ${ACC};background:#121925;color:#f3f7fc;font:inherit;font-size:14px;font-weight:800;padding:0 12px}
+${W} .wk-qbtn.on{background:rgba(158,255,0,.16)}
+${W} .wk-qbtn:disabled{opacity:.4;border-color:#3a4556}
 ${W} .wk-main{height:58px;border-radius:29px;border:0;background:${ACC};color:#142016;font:inherit;font-size:17px;font-weight:800;flex:0 0 auto}
 ${W} .wk-main:disabled{opacity:.45}
 ${W} .wk-sec{min-height:48px;border-radius:24px;border:1px solid #3a4556;background:transparent;color:#f3f7fc;font:inherit;font-size:15px;font-weight:700;padding:0 16px;flex:0 0 auto}
@@ -185,23 +204,34 @@ function preview(cad,from,n){
 function renderShift(body,c){
  let due=null;try{due=C().next(c,today());}catch(e){}
  const card=el('div','wk-card hl');card.dataset.focus='shift';
- card.append(el('div','wk-label','Nächstes Training verschieben'));
+ card.append(el('div','wk-label','Nächstes Training verschieben oder vorziehen'));
  if(!due){card.append(el('p','wk-note','Kein nächstes Training gefunden.'));body.append(card);return;}
  const i=c.planOrder.findIndex(id=>String(id)===String(due.planId));
  card.append(el('div','wk-title','Einheit '+letter(Math.max(0,i))+' · '+(due.date===today()?'heute':shortDate(due.date))));
- const choices=shiftChoices(due.date,8);
- if(!ui.shiftTo||ui.shiftTo<=due.date)ui.shiftTo=choices[0];
- card.append(grid(4,choices.map(d=>opt(DAYS[weekdayOf(d)],d.slice(8,10)+'.'+d.slice(5,7)+'.',ui.shiftTo===d,()=>{ui.shiftTo=d;setStatus('');render();},'day'))));
+ const t=today(),trained=trainedOn(t);
+ const earlier=pullChoices(t,due.date,trained),later=shiftChoices(due.date,8),choices=earlier.concat(later);
+ if(!ui.shiftTo||ui.shiftTo===due.date||!choices.includes(ui.shiftTo)&&(ui.shiftTo<(earlier[0]||later[0])))ui.shiftTo=later[0];
+ // Schnellaktionen: −1 Tag · +1 Tag · Auf heute vorziehen (immer ab dem aktuell geplanten Termin)
+ const q=quickShift(t,due.date,trained),qr=el('div','wk-quick');
+ const qb=(label,to)=>{const b=btn('wk-qbtn',label,()=>{ui.shiftTo=to;setStatus('');render();});b.disabled=!to;if(to&&ui.shiftTo===to)b.classList.add('on');return b;};
+ qr.append(qb('−1 Tag',q.minus),qb('+1 Tag',q.plus));if(q.today)qr.append(qb('Auf heute vorziehen',q.today));
+ card.append(qr);
+ const chip=d=>opt(DAYS[weekdayOf(d)],d===t?'heute':d.slice(8,10)+'.'+d.slice(5,7)+'.',ui.shiftTo===d,()=>{ui.shiftTo=d;setStatus('');render();},'day');
+ if(earlier.length){card.append(el('div','wk-label','Früher'));card.append(grid(4,earlier.map(chip)));card.append(el('div','wk-label','Später'));}
+ card.append(grid(4,later.map(chip)));
  const f=el('label','wk-field');f.append(el('span','wk-label','Oder anderes Datum'));
- const inp=el('input');inp.type='date';inp.min=choices[0];inp.max=addDays(today(),90);inp.value=ui.shiftTo;
- inp.addEventListener('change',()=>{if(inp.value){ui.shiftTo=inp.value;setStatus('');render();}});f.append(inp);card.append(f);
+ const inp=el('input');inp.type='date';inp.min=earlier[0]||later[0];inp.max=addDays(t,90);inp.value=ui.shiftTo;
+ inp.addEventListener('change',()=>{if(inp.value&&inp.value!==due.date&&inp.value>=inp.min){ui.shiftTo=inp.value;setStatus('');render();}});f.append(inp);card.append(f);
+ if(trained&&due.date>t)card.append(el('p','wk-note','Heute ist schon ein Training gespeichert – frühestens morgen.'));
  let moved=null;try{moved=C().postponeNext(c,today(),ui.shiftTo).cadence;}catch(e){}
  if(moved){card.append(el('div','wk-label','Danach'));card.append(preview(moved,ui.shiftTo,4));}
- card.append(el('p','wk-note','Die Einheit bleibt dieselbe, alle folgenden Trainings rücken im gleichen Abstand mit.'));
- card.append(btn('wk-main','Auf '+shortDate(ui.shiftTo)+' verschieben',()=>{
+ card.append(el('p','wk-note','Die Einheit bleibt dieselbe, alle folgenden Trainings rücken im gleichen Abstand mit. Dein Grundplan ändert sich nicht.'));
+ const pull=ui.shiftTo<due.date;
+ card.append(btn('wk-main',pull?(ui.shiftTo===t?'Auf heute vorziehen':'Auf '+shortDate(ui.shiftTo)+' vorziehen'):'Auf '+shortDate(ui.shiftTo)+' verschieben',()=>{
   const r=S().postponeNextWorkout({fromDate:due.date,toDate:ui.shiftTo});
   if(!r||!r.ok){setStatus(r?.error||'Verschieben fehlgeschlagen.','err');render();return;}
-  ui.shiftTo='';setStatus('Verschoben auf '+shortDate(r.after.date)+(r.next?' · danach '+shortDate(r.next.date):''));
+  ui.shiftTo='';setStatus((r.after.date===today()?'Training auf heute vorgezogen':(pull?'Vorgezogen auf ':'Verschoben auf ')+shortDate(r.after.date))+(r.next?' · danach '+shortDate(r.next.date):''));
+  try{window.render&&window.render();}catch(e){}
   const a=active();if(a){ui.anchor=a.anchor;}
   render();
  }));
@@ -260,12 +290,16 @@ function moveSheet(p){
    s.append(el('strong','',p.title||'Training'));
    const occ=d=>plans().find(x=>x.id!==p.id&&(mode==='permanent'?x.weekday:curDay(x))===d);
    const g=el('div','wk-grid');g.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';
-   DAYS.forEach((dn,d)=>{const o=occ(d);const b=opt(dn,o?'belegt':'',target===d,()=>{target=d;draw();},'day');g.append(b);});
+   const ti=weekdayOf(today());
+   // #124: „Nur diese Woche“ – nur heute und kommende Tage; dauerhaft darf jeder Wochentag gewählt werden.
+   DAYS.forEach((dn,d)=>{const o=occ(d),past=mode==='week'&&d<ti;const b=opt(dn,past?'vorbei':d===ti?(o?'heute · belegt':'heute'):o?'belegt':'',target===d,()=>{if(past)return;target=d;draw();},'day');if(past){b.disabled=true;b.setAttribute('aria-disabled','true');}g.append(b);});
    const wrap=el('div','forge-lb-weekplan');wrap.style.cssText='position:static;background:transparent;display:block';wrap.append(g);s.append(wrap);
    const seg=el('div','wk-seg');seg.setAttribute('role','radiogroup');seg.setAttribute('aria-label','Gültigkeit');
    [['week','Nur diese Woche'],['permanent','Dauerhaft']].forEach(([v,t])=>{const b=btn('',t,()=>{mode=v;draw();});b.setAttribute('role','radio');b.setAttribute('aria-checked',String(mode===v));seg.append(b);});
    const w2=el('div','forge-lb-weekplan');w2.style.cssText='position:static;background:transparent;display:block';w2.append(seg);s.append(w2);
    const cur=mode==='permanent'?p.weekday:curDay(p);
+   if(mode==='week'&&target<ti)target=cur>=ti?cur:ti;
+   if(mode==='week'&&cur>ti){const q=btn('wk-qbtn'+(target===ti?' on':''),'Auf heute vorziehen',()=>{target=ti;draw();});const qr=el('div','wk-quick');qr.style.margin='4px 0';qr.append(q);s.append(qr);}
    const o=occ(target);
    const moves=Object.keys(weekMoves()).length;
    let note=target===cur?'Die Einheit liegt bereits auf '+DAY_FULL[target]+'.':o?DAY_FULL[target]+' ist mit „'+(o.title||'Training')+'“ belegt – beide Tage werden getauscht.':'Neuer Tag: '+DAY_FULL[target]+'.';

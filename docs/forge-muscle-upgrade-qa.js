@@ -64,7 +64,7 @@ function styles(){
  document.head.append(el);
 }
 let current=null;
-function zoomOpen(source){
+function zoomOpen(source,opts){
  if(current)current();
  const box=document.createElement('div');box.className='forge-anatomy-v2-modal';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Übungsbild vergrößern');
  const bar=document.createElement('div');bar.className='forge-anatomy-v2-bar';
@@ -73,6 +73,13 @@ function zoomOpen(source){
  const srcAttr=source.getAttribute?.('src')||'';
  const isBoard=boardImage||/(strength|mobility)-boards\//.test(srcAttr);
  const rowName=source.closest?.('button,li,.fs-row,[role="button"]')?.querySelector?.('b,strong')?.textContent||'';
+ // #106: Tafel → Fotos groß + Text darunter (falls Daten zur Tafel vorhanden)
+ if(isBoard&&!opts?.full&&window.ForgeBoardViewerUI){
+  // Tafeltexte noch nicht geladen (erster Tipp direkt nach dem Start): kurz laden, dann öffnen
+  if(!window.ForgeBoardViewerUI.ready()){const p=window.ForgeBoardViewerUI.load();if(p&&p.then){p.then(()=>{if(!current)zoomOpen(source,{full:!window.ForgeBoardViewerUI.has(srcAttr||source.src)});});return;}}
+  try{const closeBv=window.ForgeBoardViewerUI.open(srcAttr||source.currentSrc||source.src,source.alt||rowName,()=>{current=null;closeBv&&closeBv();zoomOpen(source,{full:true});});
+   if(closeBv){current=function c(){closeBv();if(current===c)current=null;};return;}}catch(e){console.error('FORGE Tafelansicht',e);}
+ }
  const title=document.createElement('strong');title.textContent=source.alt||rowName||(isBoard?'FORGE-Übungstafel':'Übungsbild');
  const make=(text,label)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label);return b;};
  const minus=make('−','Verkleinern'),plus=make('+','Vergrößern'),reset=make('↺','Zoom zurücksetzen'),exit=make('✕','Schließen');

@@ -105,6 +105,9 @@ function postponeNextWorkout(input){
  catch(error){return {ok:false,error:'Aktueller Trainingsrhythmus ist ungültig.'};}
  if(input?.fromDate&&input.fromDate!==due.date)
   return {ok:false,error:'Der Trainingsplan wurde inzwischen geändert. Bitte Termin neu auswählen.'};
+ // #124: Heute schon trainiert? Dann nicht noch eine Einheit auf heute vorziehen (kein Doppeltermin).
+ if(String(input?.toDate||'')===today&&(state.workouts||[]).some(w=>{if(!w||!Array.isArray(w.entries)||!w.entries.length)return false;var d=new Date(w.date);return !isNaN(d)&&C.localToday(d)===today;}))
+  return {ok:false,error:'Heute ist bereits ein Training gespeichert.'};
  var moved;
  try{moved=C.postponeNext(active,today,String(input?.toDate||''));}
  catch(error){return {ok:false,error:error.message};}

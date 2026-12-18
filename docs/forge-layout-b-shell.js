@@ -182,6 +182,7 @@ function openMenu(btn){
  if(typeof window.forgeOpenReminders==='function')row(ICON.bell,'Erinnerungen',()=>window.forgeOpenReminders());
  if(typeof window.forgeOpenCalendarSync==='function')row(ICON.page,'Kalender synchronisieren',()=>window.forgeOpenCalendarSync());
  if(typeof window.forgeOpenHealth==='function'&&window.forgeHealthAvailable&&window.forgeHealthAvailable())row(ICON.heart,'Health Connect',()=>window.forgeOpenHealth());
+ if(typeof window.forgeOpenOneHand==='function')row(ICON.gear,'Einhandmodus',()=>window.forgeOpenOneHand(),typeof window.forgeOneHandLabel==='function'?window.forgeOneHandLabel():''); // #125
  row(ICON.gear,'Einstellungen',()=>$('forgeSettingsToggle')?.click());
  if(bk)row(ICON.file,'Datensicherung',()=>window.forgeOpenBackup());
  else row(ICON.file,'Datensicherung',()=>{if(food){window.ForgeLayoutBFoodOpen('backup');return;}if(typeof window.go==='function')window.go('nutrition');const n=$('nutrition');n?.classList.remove('forge-lb-home');window.ForgeNutritionSlim?.openPart?.('backup');});

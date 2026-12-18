@@ -171,6 +171,7 @@ ${T} .td-opt b{display:block;font-size:15px}
 ${T} .td-opt small{font-size:12px;color:#95a3b7}
 ${T} .td-sec{min-height:52px;border-radius:26px;border:1px solid #3a4556;background:transparent;color:#f3f7fc;font:inherit;font-size:15px;font-weight:700;padding:0 16px}
 ${T} button:focus-visible{outline:2px solid ${ACC};outline-offset:2px}
+.td-toast{position:fixed;left:50%;bottom:calc(110px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:2147483000;background:#171e2a;color:#f3f7fc;border:1px solid #3a4556;border-radius:14px;padding:10px 14px;font:600 14px/1.3 Inter,system-ui,sans-serif;max-width:86vw;text-align:center}
 .forge-lb-td-shade{position:fixed;inset:0;z-index:2147480500;background:#05080dcc;display:flex;flex-direction:column;justify-content:flex-end;font-family:Inter,system-ui,sans-serif;color:#f3f7fc}
 .forge-lb-td-sheet{background:#111723;border-top:1px solid #3a4556;border-radius:28px 28px 0 0;padding:10px 16px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;max-width:560px;width:100%;margin:0 auto;box-sizing:border-box;max-height:calc(100% - 30px - env(safe-area-inset-top))}
 .forge-lb-td-sheet .h{width:44px;height:5px;border-radius:3px;background:#3a4556;align-self:center;flex:0 0 auto}
@@ -287,7 +288,31 @@ function renderRest(sit){
  card.append(hero);
  /* Statt „Lust auf etwas Leichtes?“: hier setzt forge-layout-b-circuit.js die Karte „Deine Zirkel“ ein. */
  card.append(el('div','td-zkslot'));
+ // #124: Verschobene/nächste Einheit wieder auf heute vorziehen – verschiebt den Termin, statt einen zweiten anzulegen.
+ if(sit.kind!=='done'&&sit.next&&sit.next.offset>0){
+  const pull=btn('td-sec td-pull','Auf heute vorziehen: '+(sit.next.plan.title||'Training'),()=>pullToToday(sit.next));
+  card.append(pull);
+ }
  if(sit.unit)card.append(btn('td-sec',(sit.kind==='done'?'Noch eine Einheit: ':'Trotzdem trainieren: ')+(sit.unit.title||'Training'),()=>{chosenId=sit.unit.id;chosenDay=today();render(true);}));
+}
+function pullToToday(nx){
+ const st=S();if(!st||st.activeWorkout)return;
+ const t=today();let msg='',ok=false;
+ try{
+  const cad=st.settings&&st.settings.cadence&&st.settings.cadence.mode==='interval';
+  if(cad&&window.ForgeCadenceSchedule&&typeof window.ForgeCadenceSchedule.postponeNextWorkout==='function'){
+   const r=window.ForgeCadenceSchedule.postponeNextWorkout({fromDate:nx.date,toDate:t});ok=!!(r&&r.ok);msg=ok?'':String(r&&r.error||'');
+  }else if(typeof forge130ChangeWeek==='function'&&weekdayOf(nx.date)>weekdayOf(t)&&nx.offset<7){
+   const prev=window.confirm,prevA=window.alert;window.confirm=()=>true;window.alert=m=>{msg=String(m);};
+   try{forge130ChangeWeek(nx.plan.id,weekdayOf(t),'week');ok=!msg;}finally{window.confirm=prev;window.alert=prevA;}
+  }else msg='Diese Einheit liegt in einer anderen Woche – bitte im Wochenplan verschieben.';
+ }catch(e){msg='Vorziehen fehlgeschlagen.';}
+ try{if(typeof window.render==='function')window.render();}catch(e){}
+ render(true);
+ note(ok?'Training auf heute vorgezogen':msg||'Vorziehen nicht möglich.');
+}
+function note(text){
+ const t=el('div','td-toast',text);t.setAttribute('role','status');document.body.append(t);setTimeout(()=>t.remove(),2600);
 }
 function renderEmpty(){
  const hero=el('div','td-hero rest');
