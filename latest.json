@@ -1,7 +1,7 @@
 {
-  "versionCode": 10722,
-  "versionName": "14.13.722",
-  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.722/FORGE-Fitness-14.13.722.apk",
-  "sha256": "0b8c6e7f504731c4e4b8a969e76d144ba2e1961f4500eb04f23e7d6703c2e8ef",
-  "notes": "FORGE 14.13.722 – Änderungen in diesem Update\n• Neu: „Plan bearbeiten“ öffnet den vollständigen Assistenten mit allen bisherigen Werten\n• Behoben: Trainingsschutz bei Abbruch, Pausen ±15 pro Übung und Zirkel-Countdown mit Ton"
+  "versionCode": 10724,
+  "versionName": "14.13.724",
+  "apkUrl": "https://github.com/facelord/forge-fitness-updates/releases/download/v14.13.724/FORGE-Fitness-14.13.724.apk",
+  "sha256": "5967a4d0476dc1874e48fc62dcd690673bf94af904e6ef4a2b31ea52e6f53dc5",
+  "notes": "FORGE 14.13.724 – Änderungen in diesem Update\n• Neu: Übungstafeln zeigen beim Antippen die Fotos groß und darunter den Tafeltext\n• Neu: „Satz rückgängig“ direkt nach „Satz fertig“ und optionaler Einhandmodus\n• Neu: Verschobenes Training lässt sich wieder vorziehen – bis auf heute"
 }
