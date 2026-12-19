@@ -4,8 +4,7 @@
  * kleiner Schrift, sondern:
  *   oben  – die Fotos groß untereinander (Start, Ende, ggf. Variante/Ablauf)
  *   unten – beim Scrollen Muskeln, Ablauf, Tipps, leichtere Variante, Hinweise
- * Die Fotos werden NICHT als neue Dateien gespeichert: sie sind Ausschnitte der
- * vorhandenen Tafel (CSS-Zuschnitt), Texte stammen 1:1 von der Tafel
+ * Separate Start- und Endfotos laden, bei Ladefehler auf Tafelausschnitt zurückfallen.
  * (board-content.json). Ohne Daten für eine Tafel bleibt die bisherige Ansicht.
  * „Ganze Tafel anzeigen“ öffnet weiterhin das Original.
  */
@@ -41,11 +40,11 @@ function styles(){
 .forge-bv-bar div{flex:1;min-width:0}.forge-bv-bar b{display:block;font-size:18px;line-height:1.2}.forge-bv-bar small{display:block;color:#95a3b7;font-size:12px;font-weight:600;margin-top:2px}
 .forge-bv-x{flex:0 0 auto;width:42px;height:42px;border-radius:21px;border:1px solid #3a4556;background:#171e2a;color:#f3f7fc;font-size:18px}
 .forge-bv-pics{display:flex;flex-direction:column;gap:10px;padding:12px 12px 2px}
-.forge-bv-pic{position:relative;overflow:hidden;border-radius:16px;border:1px solid #263142;background:#05080d}
-.forge-bv-pic img{position:absolute;max-width:none;height:auto;display:block;user-select:none;-webkit-user-drag:none}
+.forge-bv-pic{position:relative;overflow:hidden;border-radius:16px;outline:1px solid #263142;background:#05080d}
+.forge-bv-pic img{position:absolute;max-width:none;max-height:none;height:auto;display:block;user-select:none;-webkit-user-drag:none}
 .forge-bv-fig{margin:0;display:flex;flex-direction:column;gap:6px}.forge-bv-fig.small{width:72%;align-self:center}
 .forge-bv-lab{color:#9EFF00;font-size:13px;font-weight:700;text-align:center;line-height:1.3;padding:0 6px}
-.forge-bv-ai{position:absolute;right:10px;bottom:10px;background:rgba(10,14,20,.75);color:#c3cddb;font-size:11px;padding:4px 8px;border-radius:8px}
+.forge-bv-ai{align-self:flex-end;color:#c3cddb;font-size:11px;padding:4px 8px;border-radius:8px}
 .forge-bv-hint{text-align:center;color:#95a3b7;font-size:13px;padding:10px 0 0}
 .forge-bv-sec{margin:12px 12px 0;background:#121925;border:1px solid #232d3c;border-radius:16px;padding:14px 16px}
 .forge-bv-sec h3{margin:0 0 8px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:#9EFF00}
@@ -61,9 +60,10 @@ function pic(src,W,H,ph){
  const c=cropStyle(ph.box,W,H);
  const fig=el('figure','forge-bv-fig'+(ph.small?' small':''));
  const box=el('div','forge-bv-pic');box.style.aspectRatio=String(c.ratio);
- const img=el('img');img.src=src;img.alt=ph.label||LABEL[ph.kind]||'Übungsbild';img.loading='eager';img.decoding='async';
- img.style.width=c.width+'%';img.style.left=c.left+'%';img.style.top=c.top+'%';
- box.append(img,el('span','forge-bv-ai','KI-generiert'));
+ const img=el('img');img.alt=ph.label||LABEL[ph.kind]||'Übungsbild';img.loading='eager';img.decoding='async';
+ function crop(){img.onerror=null;img.src=src;img.style.width=c.width+'%';img.style.left=c.left+'%';img.style.top=c.top+'%';}
+ if(ph.file){img.onerror=crop;img.style.width='100%';img.style.left=img.style.top='0';img.src=new URL(ph.file,document.baseURI).href;}else crop();
+ box.append(img);
  fig.append(box);
  if(ph.label)fig.append(el('figcaption','forge-bv-lab',ph.label));
  return fig;
@@ -81,6 +81,7 @@ function open(src,title,onFull){
  const bar=el('div','forge-bv-bar');const t=el('div');t.append(el('b','',d.title||title||'Übung'));if(d.tag)t.append(el('small','',d.tag));
  const x=el('button','forge-bv-x','✕');x.type='button';x.setAttribute('aria-label','Schließen');bar.append(t,x);
  const pics=el('div','forge-bv-pics');d.photos.forEach(ph=>pics.append(pic(src,d.w,d.h,ph)));
+ pics.prepend(el('span','forge-bv-ai','KI-generiert'));
  sh.append(bar,pics);
  const has=(d.muscles&&d.muscles.length)||(d.steps&&d.steps.length)||(d.tips&&d.tips.length)||(d.easy&&d.easy.length)||(d.info&&d.info.length);
  if(has)sh.append(el('div','forge-bv-hint','↓ Muskeln, Ablauf & Tipps'));
